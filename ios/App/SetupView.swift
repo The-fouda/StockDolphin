@@ -6,6 +6,7 @@ struct SetupView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                ScreenSharing()
                 Text(verbatim: "اختار السبع قطع اللي معاك").font(.title2.bold())
                 Text(verbatim: "\(model.picked.count) من 7").font(.headline).foregroundStyle(.secondary)
                 TileGrid(selected: model.picked, enabled: model.picked.count < 7 ? Set(Tile.all) : model.picked, tap: model.pick)

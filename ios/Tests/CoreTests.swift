@@ -122,6 +122,30 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(model.round?.chain.count, 2)
     }
 
+    /// The way of a screen picture from the extension's sender to the app.
+    @MainActor func testScreenFramesArrive() throws {
+        XCTAssertNil(ScreenLink.size(fromHeader: Data(count: 12)))
+        XCTAssertNil(ScreenLink.size(fromHeader: ScreenLink.header(width: 5000, height: 10)))
+        let plane: [UInt8] = [10, 20, 100, 100, 0, 30, 40, 200, 200, 0]
+        let frame = ScreenLink.halved(plane, width: 4, height: 2, stride: 5)
+        XCTAssertEqual(frame, ScreenFrame(width: 2, height: 1, pixels: Data([25, 150])))
+
+        let receiver = ScreenReceiver()
+        receiver.start()
+        let sender = ScreenSender()
+        let big = ScreenFrame(width: 590, height: 1278, pixels: Data((0..<590 * 1278).map { UInt8(truncatingIfNeeded: $0 * 7) }))
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if sender.isIdle { sender.send(big) }
+            return receiver.frames >= 2
+        }, object: nil)
+        wait(for: [arrived], timeout: 20)
+        XCTAssertEqual(receiver.latest, big)
+        sender.close()
+        let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !receiver.isReceiving }, object: nil)
+        wait(for: [ended], timeout: 10)
+        receiver.stop()
+    }
+
     @MainActor func testModelKeepsTheRound() throws {
         let store = try XCTUnwrap(UserDefaults(suiteName: "test"))
         store.removePersistentDomain(forName: "test")
