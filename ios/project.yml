@@ -1,0 +1,43 @@
+name: StockDolphin
+options:
+  deploymentTarget: { iOS: "16.0" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    ARCHS: arm64
+targets:
+  StockDolphin:
+    type: application
+    platform: iOS
+    sources: [App, Core]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stockdolphin.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: StockDolphin
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        SWIFT_OBJC_BRIDGING_HEADER: Core/engine.h
+        OTHER_LDFLAGS: -ldomino_engine
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/../engine/target/aarch64-apple-ios/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/../engine/target/aarch64-apple-ios-sim/release
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: StockDolphin }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.stockdolphin.tests } }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: StockDolphin }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.stockdolphin.uitests } }
+schemes:
+  StockDolphin:
+    build: { targets: { StockDolphin: all } }
+    test: { targets: [Tests, UITests] }

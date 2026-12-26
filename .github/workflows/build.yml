@@ -1,0 +1,60 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: rust
+        with:
+          path: engine/target/*/release/libdomino_engine.a
+          key: engine-${{ hashFiles('engine/src/**', 'engine/Cargo.*', '.github/workflows/build.yml') }}
+      - name: Build the engine
+        if: steps.rust.outputs.cache-hit != 'true'
+        working-directory: engine
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: |
+          for t in aarch64-apple-ios aarch64-apple-ios-sim; do
+            rustup target add $t
+            cargo rustc --release --lib --crate-type staticlib --target $t
+          done
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          which xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen
+      - name: Test in the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -quiet -project StockDolphin.xcodeproj -scheme StockDolphin -destination "id=$id" -derivedDataPath dd -resultBundlePath test.xcresult
+      - name: Export screenshots
+        if: always()
+        working-directory: ios
+        run: xcrun xcresulttool export attachments --path test.xcresult --output-path shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ios/shots
+      - name: Build the unsigned IPA
+        working-directory: ios
+        run: |
+          xcodebuild build -quiet -project StockDolphin.xcodeproj -scheme StockDolphin -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
+          mkdir Payload
+          cp -R dd/Build/Products/Release-iphoneos/StockDolphin.app Payload/
+          zip -qry StockDolphin.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StockDolphin-ipa
+          path: ios/StockDolphin.ipa
+          if-no-files-found: error
