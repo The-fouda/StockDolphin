@@ -24,7 +24,7 @@ enum ScreenLink {
     static func size(fromHeader data: Data) -> (width: Int, height: Int)? {
         let bytes = [UInt8](data)
         guard bytes.count == headerSize else { return nil }
-        let x = (0..<3).map { i in (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[i * 4 + $1]) << UInt32(8 * $1) } }
+        let x: [UInt32] = [0, 4, 8].map { at in bytes[at..<at + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) } }
         guard x[0] == magic, (1...UInt32(maxSide)).contains(x[1]), (1...UInt32(maxSide)).contains(x[2]) else { return nil }
         return (Int(x[1]), Int(x[2]))
     }
@@ -38,7 +38,9 @@ enum ScreenLink {
             for y in 0..<h {
                 let top = plane + 2 * y * stride, bottom = top + stride
                 for x in 0..<w {
-                    to[y * w + x] = UInt8((Int(top[2 * x]) + Int(top[2 * x + 1]) + Int(bottom[2 * x]) + Int(bottom[2 * x + 1])) / 4)
+                    let above = Int(top[2 * x]) + Int(top[2 * x + 1])
+                    let below = Int(bottom[2 * x]) + Int(bottom[2 * x + 1])
+                    to[y * w + x] = UInt8((above + below) / 4)
                 }
             }
         }
