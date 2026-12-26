@@ -146,6 +146,43 @@ final class CoreTests: XCTestCase {
         receiver.stop()
     }
 
+    /// Rounds as the screen reader describes them, also joined in the middle, and what the engine says to them.
+    @MainActor func testRoundsFromTheScreen() throws {
+        func mask(_ tiles: [Tile]) -> [UInt8] {
+            let m = tiles.reduce(UInt32(0)) { $0 | 1 << UInt32($1.id) }
+            return (0..<4).map { UInt8(truncatingIfNeeded: m >> (8 * $0)) }
+        }
+        let play = { (seat: UInt8, t: Tile, arm: Arm) in [seat, UInt8(t.id * 4 + arm.rawValue)] }
+        let store = try XCTUnwrap(UserDefaults(suiteName: "screen"))
+        store.removePersistentDomain(forName: "screen")
+        let model = GameModel(store: store)
+        func advice() throws -> [Candidate] {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in model.advice != nil }, object: nil)
+            wait(for: [ready], timeout: 20)
+            guard case let .analysis(a) = model.advice else { XCTFail("\(String(describing: model.advice))"); return [] }
+            return a.moves
+        }
+        // The deal: only our highest tile may open.
+        let deal: [UInt8] = [0, 7, 0] + mask(hand) + [0]
+        model.follow(try XCTUnwrap(Round(screen: deal)))
+        XCTAssertEqual(try advice().map(\.tile), [tile(6, 6)])
+        // They open, draw nothing, and it is our turn.
+        let opened: [UInt8] = [1, 7, 0] + mask(hand) + [1] + play(1, tile(6, 4), .left)
+        model.follow(try XCTUnwrap(Round(screen: opened)))
+        XCTAssertEqual(Set(try advice().map(\.tile)), [tile(6, 6), tile(6, 5), tile(4, 3)])
+        // Joined later: 1|5 5|6 lie on the table; they drew one and played 6|2.
+        let joined: [UInt8] = [1, 5, 2] + mask([tile(2, 1), tile(3, 3)]) + [1, 5, 5, 6] + [2, 5, 0] + play(1, tile(6, 2), .right)
+        let round = try XCTUnwrap(Round(screen: joined + [0, 0, 0]))
+        XCTAssertEqual([round.opponentCount, round.chain.count, round.turn.rawValue], [5, 3, 0])
+        XCTAssertEqual(try JSONDecoder().decode(Round.self, from: JSONEncoder().encode(round)), round)
+        model.follow(round)
+        XCTAssertEqual(Set(try advice().map(\.arm)), [.left, .right])
+        // Nonsense is refused.
+        XCTAssertNil(Round(screen: []))
+        XCTAssertNil(Round(screen: [UInt8](repeating: 255, count: 256)))
+        XCTAssertNil(Round(screen: opened.dropLast(2) + play(1, tile(6, 6), .left)))
+    }
+
     @MainActor func testModelKeepsTheRound() throws {
         let store = try XCTUnwrap(UserDefaults(suiteName: "test"))
         store.removePersistentDomain(forName: "test")

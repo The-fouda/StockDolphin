@@ -30,7 +30,9 @@ enum ScreenLink {
     }
 
     /// Halves a grey plane in both directions, averaging 2x2 pixels.
-    static func halved(_ plane: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int) -> ScreenFrame {
+    static func halved(_ plane: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, videoRange: Bool = false) -> ScreenFrame {
+        // Video range stores black as 16 and white as 235.
+        let level = (0...255).map { UInt8(videoRange ? min(max(($0 - 16) * 255 / 219, 0), 255) : $0) }
         let w = width / 2, h = height / 2
         var out = Data(count: w * h)
         out.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
@@ -40,7 +42,7 @@ enum ScreenLink {
                 for x in 0..<w {
                     let above = Int(top[2 * x]) + Int(top[2 * x + 1])
                     let below = Int(bottom[2 * x]) + Int(bottom[2 * x + 1])
-                    to[y * w + x] = UInt8((above + below) / 4)
+                    to[y * w + x] = level[(above + below) / 4]
                 }
             }
         }

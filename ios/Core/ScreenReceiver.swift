@@ -7,6 +7,8 @@ final class ScreenReceiver: ObservableObject {
     @Published private(set) var isReceiving = false
     @Published private(set) var frames = 0
     private(set) var latest: ScreenFrame?
+    /// Called with every picture.
+    var onFrame: (ScreenFrame) -> Void = { _ in }
 
     private var listener: NWListener?
     private var connection: NWConnection?
@@ -60,8 +62,10 @@ final class ScreenReceiver: ObservableObject {
             guard let size = ScreenLink.size(fromHeader: header) else { return self.end() }
             self.read(size.width * size.height, from: connection) { [weak self] pixels in
                 guard let self else { return }
-                self.latest = ScreenFrame(width: size.width, height: size.height, pixels: pixels)
+                let frame = ScreenFrame(width: size.width, height: size.height, pixels: pixels)
+                self.latest = frame
                 self.frames += 1
+                self.onFrame(frame)
                 self.readFrame(from: connection)
             }
         }

@@ -3,17 +3,26 @@ import SwiftUI
 
 /// Starts the screen sharing and shows whether pictures arrive.
 struct ScreenSharing: View {
-    @EnvironmentObject private var receiver: ScreenReceiver
+    @EnvironmentObject private var reader: ScreenReader
+    @EnvironmentObject private var floating: FloatingWindow
+
+    private var status: String {
+        if reader.seesGame { return "بقرا اللعبة ✓" }
+        return reader.receiver.isReceiving ? "الشاشة واصلة. افتح جولة Draw" : "1. افتح النافذة  2. دوس العلامة وابدأ البث"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             BroadcastButton().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: "قراية الشاشة (تجربة)").font(.headline)
-                Text(verbatim: receiver.isReceiving ? "الشاشة واصلة ✓ (\(receiver.frames) صورة)" : "دوس على العلامة وبعدين ابدأ البث")
-                    .font(.subheadline).foregroundStyle(receiver.isReceiving ? .green : .secondary)
+                Text(verbatim: "اقرا اللعبة لوحدك").font(.headline)
+                Text(verbatim: status).font(.subheadline).foregroundStyle(reader.seesGame ? .green : .secondary)
             }
             Spacer(minLength: 0)
+            if FloatingWindow.isSupported {
+                Button { floating.toggle() } label: { Image(systemName: "pip.enter").font(.title) }
+                    .accessibilityLabel(Text(verbatim: "نافذة عايمة"))
+            }
         }
         .padding(12)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))

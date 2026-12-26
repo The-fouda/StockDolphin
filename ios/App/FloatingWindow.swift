@@ -113,41 +113,40 @@ struct FloatingSource: UIViewRepresentable {
     func updateUIView(_: Host, context: Context) {}
 }
 
-/// What the floating window shows.
+/// What the floating window shows. Everything is darker than the game's tiles, because the window
+/// is in the pictures that the screen reader gets.
 struct FloatingAdvice: View {
     let model: GameModel
 
     var body: some View {
         content
-            .frame(width: 320, height: 150)
-            .background(Color(red: 0.04, green: 0.32, blue: 0.27))
-            .foregroundStyle(.white)
+            .frame(width: 200, height: 200)
+            .background(Color(red: 0.02, green: 0.16, blue: 0.20))
+            .foregroundStyle(Color(white: 0.65))
             .environment(\.layoutDirection, .rightToLeft)
     }
 
     @ViewBuilder private var content: some View {
         if let round = model.round {
-            if round.isOver { message("الجولة خلصت", "ابدأ جولة جديدة من التطبيق") }
-            else if round.turn == .opponent { message("دور الخصم", "سجّل لعبته في التطبيق") }
+            if round.isOver { message("خلصت", model.isFollowing ? "مستني الجولة الجاية" : "ابدأ جولة جديدة من التطبيق") }
+            else if round.turn == .opponent { message("دور الخصم", model.isFollowing ? "بتابع اللعب" : "سجّل لعبته في التطبيق") }
             else if round.mustDraw { message("اسحب", "مفيش معاك قطعة تنفع") }
             else if let best = model.best {
-                HStack(spacing: 18) {
-                    DominoView(best.tile).frame(width: 60, height: 120)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: model.sideName(best)).font(.system(size: 25, weight: .bold)).minimumScaleFactor(0.6)
-                        Text(verbatim: "فوز \(percent(best.win))").font(.system(size: 30, weight: .heavy)).foregroundStyle(.yellow)
-                    }
-                    Spacer(minLength: 0)
+                VStack(spacing: 9) {
+                    DominoView(best.tile, lying: true, inverted: true).frame(width: 150, height: 75)
+                    Text(verbatim: model.sideName(best)).font(.system(size: 25, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+                    Text(verbatim: "فوز \(percent(best.win))").font(.system(size: 30, weight: .heavy)).foregroundStyle(Color(red: 0.85, green: 0.55, blue: 0.1))
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 10)
             } else { message("بيفكر…", "") }
-        } else { message("StockDolphin", "اختار قطعك من التطبيق") }
+        } else { message("StockDolphin", model.isFollowing ? "مستني جولة Draw" : "اختار قطعك من التطبيق") }
     }
 
     private func message(_ title: String, _ detail: String) -> some View {
-        VStack(spacing: 6) {
-            Text(verbatim: title).font(.system(size: 30, weight: .bold))
-            Text(verbatim: detail).font(.system(size: 18)).opacity(0.85)
+        VStack(spacing: 8) {
+            Text(verbatim: title).font(.system(size: 30, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(verbatim: detail).font(.system(size: 18)).multilineTextAlignment(.center)
         }
+        .padding(10)
     }
 }

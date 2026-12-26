@@ -10,6 +10,7 @@ struct Tile: Hashable, Codable, Identifiable {
     var hi: Int { Tile.pips[id].hi }
     var lo: Int { Tile.pips[id].lo }
     var isDouble: Bool { hi == lo }
+    var rank: Int { (isDouble ? 1000 : 0) + (hi + lo) * 10 + hi }
     func has(_ pip: Int) -> Bool { hi == pip || lo == pip }
 }
 
@@ -29,37 +30,54 @@ enum Event: Codable, Equatable {
 }
 
 /// A tile on the table as it lies: `a` is its left half.
-struct Placed: Equatable {
+struct Placed: Codable, Equatable {
     let a: Int, b: Int
     var mirrored: Placed { Placed(a: b, b: a) }
 }
 
 /// A round of two-player Draw as we see it. Every change goes through `apply`, which refuses illegal events.
 struct Round: Equatable {
-    let dealt: [Tile]
-    let starter: Player
+    /// What we knew first: usually the deal, but a round read from the screen may be joined later.
+    struct Start: Codable, Equatable {
+        var hand: [Tile]
+        var turn: Player
+        var chain: [Placed] = []
+        var opponentCount = 7
+        /// The game makes the opener play the highest tile, doubles first.
+        var openHighest = false
+    }
+    let start: Start
     private(set) var log: [(player: Player, event: Event)] = []
-    private(set) var chain: [Placed] = []
+    private(set) var chain: [Placed]
     /// Index in `chain` of the tile that was played first.
-    private(set) var origin = 0
+    private(set) var origin: Int
     private(set) var hand: [Tile]
     /// Tiles in the opponent's hand or the yard.
     private(set) var unseen: Set<Tile>
-    private(set) var opponentCount = 7
+    private(set) var opponentCount: Int
     private(set) var turn: Player
 
+    init?(_ start: Start) {
+        let onTable = start.chain.compactMap { p in Tile.all.first { $0.hi == max(p.a, p.b) && $0.lo == min(p.a, p.b) } }
+        let known = Set(start.hand).union(onTable)
+        guard start.hand.allSatisfy({ (0..<28).contains($0.id) }), !start.hand.isEmpty, onTable.count == start.chain.count,
+              known.count == start.hand.count + onTable.count,
+              zip(start.chain, start.chain.dropFirst()).allSatisfy({ $0.b == $1.a }),
+              (1...28 - known.count).contains(start.opponentCount) else { return nil }
+        self.start = start
+        chain = start.chain
+        origin = start.chain.count / 2
+        hand = start.hand
+        unseen = Set(Tile.all).subtracting(known)
+        opponentCount = start.opponentCount
+        turn = start.turn
+    }
     init?(dealt: [Tile], starter: Player) {
-        guard dealt.count == 7, Set(dealt).count == 7, dealt.allSatisfy({ (0..<28).contains($0.id) }) else { return nil }
-        self.dealt = dealt
-        self.starter = starter
-        hand = dealt
-        unseen = Set(Tile.all).subtracting(dealt)
-        turn = starter
+        guard dealt.count == 7 else { return nil }
+        self.init(Start(hand: dealt, turn: starter))
     }
 
-    static func == (x: Round, y: Round) -> Bool {
-        x.dealt == y.dealt && x.starter == y.starter && x.log.map(\.event) == y.log.map(\.event)
-    }
+    static func == (x: Round, y: Round) -> Bool { x.start == y.start && x.log.map(\.event) == y.log.map(\.event) }
 
     var yard: Int { unseen.count - opponentCount }
     var ends: (left: Int, right: Int)? { chain.isEmpty ? nil : (chain[0].a, chain[chain.count - 1].b) }
@@ -77,7 +95,10 @@ struct Round: Equatable {
         return arms
     }
     /// What the player to move may play, as far as we know.
-    var playable: [Tile] { (turn == .me ? hand : Array(unseen)).filter(fits) }
+    var playable: [Tile] {
+        if chain.isEmpty, start.openHighest, turn == .me { return hand.max { $0.rank < $1.rank }.map { [$0] } ?? [] }
+        return (turn == .me ? hand : Array(unseen)).filter(fits)
+    }
 
     /// Neither player can ever play again.
     var isBlocked: Bool { !hand.contains(where: fits) && !unseen.contains(where: fits) }
@@ -96,7 +117,7 @@ struct Round: Equatable {
     mutating func undo() {
         var events = log.map(\.event)
         while events.last == .pass { events.removeLast() }
-        guard !events.isEmpty, var round = Round(dealt: dealt, starter: starter) else { return }
+        guard !events.isEmpty, var round = Round(start) else { return }
         for event in events.dropLast() { _ = round.apply(event) }
         self = round
     }
@@ -138,18 +159,17 @@ struct Round: Equatable {
 }
 
 extension Round: Codable {
-    private enum Key: CodingKey { case dealt, starter, events }
+    private enum Key: CodingKey { case start, events }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         let bad = DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "illegal round"))
-        guard var round = Round(dealt: try c.decode([Tile].self, forKey: .dealt), starter: try c.decode(Player.self, forKey: .starter)) else { throw bad }
+        guard var round = Round(try c.decode(Start.self, forKey: .start)) else { throw bad }
         for event in try c.decode([Event].self, forKey: .events) { guard round.apply(event) else { throw bad } }
         self = round
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
-        try c.encode(dealt, forKey: .dealt)
-        try c.encode(starter, forKey: .starter)
+        try c.encode(start, forKey: .start)
         try c.encode(log.map(\.event), forKey: .events)
     }
 }
@@ -161,12 +181,15 @@ extension Round {
             let mask = tiles.reduce(UInt32(0)) { $0 | 1 << UInt32($1.id) }
             return (0..<4).map { UInt8(truncatingIfNeeded: mask >> (8 * $0)) }
         }
-        // version, seats, turn, can draw, score multiple, events, limit (2), teams (4)
-        var bytes: [UInt8] = [2, 2, UInt8(turn.rawValue), 8, 5, UInt8(log.count), 100, 0, 0, 1, 0, 0]
+        // version, seats, turn, can draw (8) and forced opening (16), score multiple, events, limit (2), teams (4)
+        var bytes: [UInt8] = [2, 2, UInt8(turn.rawValue), start.openHighest ? 24 : 8, 5, UInt8(log.count), 100, 0, 0, 1, 0, 0]
         bytes += [UInt8](repeating: 0, count: 16) // match score
         bytes += bits(hand) + bits(unseen)
-        bytes += [UInt8](repeating: 255, count: 5) + [UInt8](repeating: 0, count: 8) // empty board
-        bytes += [7, 0, 0] + [UInt8](repeating: 0, count: 7) // the opponent's dealt tiles
+        // The board at the start: first tile (1 = some tile that is no double), the ends, and points and lengths, which Draw ignores.
+        if let first = start.chain.first, let last = start.chain.last { bytes += [1, UInt8(first.a), 255, UInt8(last.b), 255] }
+        else { bytes += [UInt8](repeating: 255, count: 5) }
+        bytes += [UInt8](repeating: 0, count: 8)
+        bytes += [UInt8(start.opponentCount), 0, 0] + [UInt8](repeating: 0, count: start.opponentCount) // nothing known about these tiles
         for (player, event) in log {
             let seat = UInt8(player.rawValue)
             switch event {
@@ -177,4 +200,34 @@ extension Round {
         }
         return bytes
     }
+}
+
+extension Round {
+    /// The round that `screen_round` describes (engine/src/follow.rs).
+    init?(screen bytes: [UInt8]) {
+        guard bytes.count >= 8 else { return nil }
+        var rest = bytes[...]
+        func next() -> Int? { rest.popFirst().map(Int.init) }
+        guard let seat = next(), let turn = Player(rawValue: seat), let opponent = next(), let length = next(), rest.count > 4 + 2 * length else { return nil }
+        let mask = rest.prefix(4).reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        rest.removeFirst(4)
+        var chain: [Placed] = []
+        for _ in 0..<length { if let a = next(), let b = next() { chain.append(Placed(a: a, b: b)) } }
+        let hand = Tile.all.filter { mask >> UInt32($0.id) & 1 == 1 }
+        self.init(Start(hand: hand, turn: turn, chain: chain, opponentCount: opponent, openHighest: true))
+        guard let count = next(), rest.count >= 2 * count else { return nil }
+        for _ in 0..<count {
+            guard let kind = next(), let value = next() else { return nil }
+            let event: Event
+            switch kind >> 2 {
+            case 0:
+                guard let arm = Arm(rawValue: value & 3), value >> 2 < 28 else { return nil }
+                event = .play(Tile(id: value >> 2), arm)
+            case 1: event = .draw(kind & 3 == 0 ? Tile(id: value) : nil)
+            default: return nil
+            }
+            guard turnIs(kind & 3), record(event) else { return nil }
+        }
+    }
+    private func turnIs(_ seat: Int) -> Bool { turn.rawValue == seat }
 }

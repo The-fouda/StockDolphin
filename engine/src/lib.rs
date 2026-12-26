@@ -1,7 +1,9 @@
 //! Dominoes engine: rules, hidden-hand sampling and search. No dependencies.
+pub mod follow;
 pub mod policy;
 pub mod pos;
 pub mod rules;
+pub mod screen;
 pub mod search;
 pub mod solver;
 pub mod tracker;

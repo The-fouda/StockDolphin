@@ -11,9 +11,9 @@ struct RoundView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            if model.isFollowing { ScreenSharing().padding([.horizontal, .top]) }
             BoardView(round: round, flipped: model.flipped, slots: slots) { model.record(.play($0, $1)) }
                 .frame(height: 250)
-                .background { if FloatingWindow.isSupported { FloatingSource(layer: floating.layer).padding(20) } }
                 .padding(.horizontal).padding(.top, 10)
             ScrollView {
                 VStack(spacing: 14) {

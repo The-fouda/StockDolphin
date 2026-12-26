@@ -23,6 +23,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         // Plane 0 of the camera-style formats that ReplayKit delivers is the brightness.
         guard let plane = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return }
         sender.send(ScreenLink.halved(plane.assumingMemoryBound(to: UInt8.self), width: CVPixelBufferGetWidthOfPlane(buffer, 0),
-                                      height: CVPixelBufferGetHeightOfPlane(buffer, 0), stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)))
+                                      height: CVPixelBufferGetHeightOfPlane(buffer, 0), stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0),
+                                      videoRange: CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
     }
 }
