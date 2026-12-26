@@ -3,3 +3,5 @@ graphify-out/
 engine/experiments/
 ios/*.xcodeproj/
 ios/dd/
+ios/Info.plist
+*.log

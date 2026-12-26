@@ -45,7 +45,22 @@ final class GameModel: ObservableObject {
         change(to: nil)
     }
 
-    func isLeft(_ arm: Arm) -> Bool { (arm == .left) != flipped }
+    var best: Candidate? {
+        if case let .analysis(analysis) = advice { return analysis.moves.first }
+        return nil
+    }
+    /// Records the advised move, once the search is done with it.
+    func playBest() {
+        if case let .analysis(analysis) = advice, analysis.finished, let best { record(.play(best.tile, best.arm)) }
+    }
+
+    /// The engine lists a move once when both ends are the same.
+    func eitherSide(_ move: Candidate) -> Bool { round?.ends.map { $0.left == $0.right } ?? true }
+    func sideName(_ move: Candidate) -> String {
+        guard let ends = round?.ends else { return "أول قطعة" }
+        if eitherSide(move) { return "على الـ \(ends.left)، أي ناحية" }
+        return "\((move.arm == .left) != flipped ? "شمال" : "يمين")، على الـ \(move.arm == .left ? ends.left : ends.right)"
+    }
 
     private func change(to next: Round?) {
         round = next

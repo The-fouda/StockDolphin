@@ -40,6 +40,8 @@ struct Round: Equatable {
     let starter: Player
     private(set) var log: [(player: Player, event: Event)] = []
     private(set) var chain: [Placed] = []
+    /// Index in `chain` of the tile that was played first.
+    private(set) var origin = 0
     private(set) var hand: [Tile]
     /// Tiles in the opponent's hand or the yard.
     private(set) var unseen: Set<Tile>
@@ -109,7 +111,7 @@ struct Round: Equatable {
                 let end = arm == .left ? ends.left : ends.right
                 guard tile.has(end) else { return false }
                 let out = tile.lo == end ? tile.hi : tile.lo
-                if arm == .left { chain.insert(Placed(a: out, b: end), at: 0) } else { chain.append(Placed(a: end, b: out)) }
+                if arm == .left { chain.insert(Placed(a: out, b: end), at: 0); origin += 1 } else { chain.append(Placed(a: end, b: out)) }
             } else {
                 guard arm == .left else { return false }
                 chain = [Placed(a: tile.hi, b: tile.lo)]

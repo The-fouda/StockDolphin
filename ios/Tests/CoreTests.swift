@@ -90,6 +90,38 @@ final class CoreTests: XCTestCase {
         wait(for: [late], timeout: 1)
     }
 
+    func testTilesOnTheTableNeverOverlap() {
+        for _ in 0..<300 {
+            let chain = (0..<28).map { _ in Bool.random() ? Placed(a: 1, b: 2) : Placed(a: 3, b: 3) }
+            let layout = BoardLayout(chain: chain, origin: Int.random(in: 0..<28))
+            let rects = layout.items.map { $0.rect.insetBy(dx: 0.01, dy: 0.01) }
+            for i in rects.indices {
+                XCTAssertLessThanOrEqual(max(-rects[i].minX, rects[i].maxX), BoardLayout.halfWidth)
+                for j in rects.indices where j > i { XCTAssertFalse(rects[i].intersects(rects[j]), "\(i) \(j)") }
+                if i > 0 { XCTAssertTrue(layout.items[i].rect.insetBy(dx: -0.01, dy: -0.01).intersects(layout.items[i - 1].rect), "gap at \(i)") }
+            }
+        }
+    }
+
+    /// The floating window cannot open in the simulator, so look at the picture it would show.
+    @MainActor func testFloatingPicture() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "floating"))
+        store.removePersistentDomain(forName: "floating")
+        let model = GameModel(store: store)
+        hand.forEach(model.pick)
+        model.start(.opponent)
+        model.record(.play(tile(6, 4), .left))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in if case let .analysis(a) = model.advice { return a.finished } else { return false } }, object: nil)
+        wait(for: [ready], timeout: 20)
+        let picture = XCTAttachment(image: UIImage(cgImage: try XCTUnwrap(FloatingWindow.image(of: model))))
+        picture.name = "5-floating"
+        picture.lifetime = .keepAlways
+        add(picture)
+        model.playBest()
+        XCTAssertEqual(model.round?.turn, .opponent)
+        XCTAssertEqual(model.round?.chain.count, 2)
+    }
+
     @MainActor func testModelKeepsTheRound() throws {
         let store = try XCTUnwrap(UserDefaults(suiteName: "test"))
         store.removePersistentDomain(forName: "test")
